@@ -1,0 +1,6 @@
+# build outputs
+/dist/
+kexec-lkm/payload/*.elf
+# sources fetched separately (AuxiliaryOS, kernels) and scratch logs
+/src/
+/tmp/
