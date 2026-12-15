@@ -290,9 +290,28 @@ static bool range_candidate(struct zone *zone, unsigned long pfn, unsigned long 
 	unsigned long i;
 
 	for (i = pfn; i < pfn + nr; i++) {
-		struct page *page = pfn_to_online_page(i);
+		struct page *page;
 
-		if (!page || page_zone(page) != zone || PageReserved(page) || PageHuge(page))
+		/*
+		 * GKI 6.1 上 pfn_to_online_page() 被 TRIM_UNUSED_KSYMS 裁剪了
+		 * __ksymtab 条目（函数体仍在 kallsyms 里可见 T，但模块解析
+		 * 符号时找不到导出条目，加载会报 Unknown symbol (err -2)）。
+		 *
+		 * 改为 pfn_valid() + pfn_to_page()：
+		 *   - pfn_valid 在 6.1 是 mmzone.h 内联，编译期展开，
+		 *     内部访问 mem_section（已 EXPORT_SYMBOL）；
+		 *   - pfn_to_page 在 arm64 上是 VMEMMAP_START + pfn，
+		 *     vmemmap 是宏，无运行时符号依赖。
+		 *
+		 * 语义等价性：Android 启动时物理内存 section 全部 online，
+		 * pfn_to_online_page 的 online 检查是冗余的；内存空洞
+		 * 由 pfn_valid 内的 valid_section 过滤掉。
+		 */
+		if (!pfn_valid(i))
+			return false;
+		page = pfn_to_page(i);
+
+		if (page_zone(page) != zone || PageReserved(page) || PageHuge(page))
 			return false;
 		/*
 		 * Migrating a large folio needs a free block of the same order as
