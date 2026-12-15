@@ -21,8 +21,6 @@ jobs:
             img: ghcr.io/ylarod/ddk-min:android14-6.1
           - version: android15-6.6
             img: ghcr.io/ylarod/ddk-min:android15-6.6
-          - version: android16-6.12
-            img: ghcr.io/ylarod/ddk-min:android16-6.12
     steps:
       - uses: actions/checkout@v4
 
