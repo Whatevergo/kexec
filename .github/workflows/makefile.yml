@@ -1,0 +1,73 @@
+name: Build kexec_lkm.ko (multi-version)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: android14-6.1
+            img: ghcr.io/ylarod/ddk-min:android14-6.1
+          - version: android15-6.6
+            img: ghcr.io/ylarod/ddk-min:android15-6.6
+          - version: android16-6.12
+            img: ghcr.io/ylarod/ddk-min:android16-6.12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/lib/android
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Check image
+        id: check
+        run: |
+          if docker manifest inspect "${{ matrix.img }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::镜像 ${{ matrix.img }} 不存在，跳过"
+          fi
+
+      - name: Build ${{ matrix.version }}
+        if: steps.check.outputs.exists == 'true'
+        env:
+          IMG: ${{ matrix.img }}
+          VER: ${{ matrix.version }}
+        run: |
+          OUT="dist/$VER"
+          mkdir -p "$OUT"
+          docker run --rm \
+            -v "$PWD/kexec-lkm/kernel:/src:ro" \
+            -v "$PWD/$OUT:/out" \
+            "$IMG" bash -lc '
+              set -e
+              K=/opt/ddk/kdir/$(ls /opt/ddk/kdir | head -n1)
+              export PATH=$(ls -d /opt/ddk/clang/clang-* | head -n1)/bin:$PATH
+              B=/tmp/build; mkdir -p "$B"; cp -a /src/. "$B/"
+              make -C "$K" -j"$(nproc)" M="$B" ARCH=arm64 LLVM=1 LLVM_IAS=1 modules
+              llvm-strip -d "$B/kexec_lkm.ko"
+              cp "$B/kexec_lkm.ko" /out/
+            '
+          ls -la "$OUT/kexec_lkm.ko"
+
+      - name: Upload artifact
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kexec_lkm-${{ matrix.version }}
+          path: dist/${{ matrix.version }}/kexec_lkm.ko
+          if-no-files-found: error
